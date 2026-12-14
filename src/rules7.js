@@ -10,11 +10,12 @@
  *             Your soldiers stay as they are; nothing is occupied.
  *   transport from a lit base, in a straight line through its territory
  *   pass
- * A territory is bases adjacent to each other (and the closed squares touching them).
+ * A territory is bases adjacent to each other, and the squares they enclose.
  * Closing: when a territory (with the help of the board edges) encloses at least one square, the whole territory and the enclosed
- * squares become closed. Open enemy bases inside are removed. A part holding closed enemy squares cannot be enclosed.
+ * squares become closed and all of them count, also bases added to it later. Open enemy bases inside are removed. A part holding closed enemy squares cannot be enclosed.
  * The enclosed part is any part that is not the biggest one, or that does not reach the edge of the board.
- * Closed squares stay closed; the enemy cannot land or move there, but can attack bases there from outside.
+ * Closed is not permanent: it is worked out again from the bases after every action, so a wall that breaks (moved, withdrawn
+ * or attacked) opens the territory. The enemy cannot land or move into closed squares, but can attack bases there from outside.
  * Win: your closed squares (they need not touch) are at least 19 at the end of your turn.
  */
 (function (root) {
@@ -97,7 +98,8 @@
   }
 
   // ---------- closing territory ----------
-  function claim(s, p) {
+  // adds to s.own what p's bases enclose now. A player who is not moving encloses nothing that holds enemy bases
+  function claim(s, p, mover = true) {
     const q = 1 - p, done = new Array(CELLS).fill(false), chains = [];
     for (let i = 0; i < CELLS; i++) if (!done[i] && member(s, p, i)) chains.push(flood(s, p, i, done));
     let closed = 0, out = 0;
@@ -115,7 +117,7 @@
       let encloses = false;
       for (const l of parts) {
         const inside = !l.some(onEdge) || (parts.length > 1 && l.length < big);
-        if (!inside || l.some((i) => s.own[i] === q)) continue;
+        if (!inside || l.some((i) => s.own[i] === q || (!mover && s.cells[i].o === q))) continue;
         encloses = true;
         for (const i of l) {
           if (s.cells[i].o === q) { out += s.cells[i].n; s.graveyard[q] += s.cells[i].n; s.cells[i].o = null; s.cells[i].n = 0; }
@@ -125,6 +127,18 @@
       if (encloses) chain.forEach(take);
     }
     return { closed, out };
+  }
+
+  // closed territory follows the board: after an action of p both players' territories are worked out again.
+  // the opponent can only lose squares by it, never gain; p is the one who closes
+  function reclose(s, p) {
+    const q = 1 - p, size = [territorySize(s, 0), territorySize(s, 1)], had = s.own.map((o) => o === q);
+    for (let i = 0; i < CELLS; i++) if (s.own[i] === q) s.own[i] = null;
+    claim(s, q, false);
+    for (let i = 0; i < CELLS; i++) if (s.own[i] === q && !had[i]) s.own[i] = null;
+    for (let i = 0; i < CELLS; i++) if (s.own[i] === p) s.own[i] = null;
+    const { out } = claim(s, p);
+    return { out, diff: [territorySize(s, 0) - size[0], territorySize(s, 1) - size[1]] };
   }
 
   function endTurn(s) {
@@ -165,8 +179,9 @@
         src.n -= count; if (src.n === 0) src.o = null;
       }
     }
-    const c = claim(ns, p);
-    if (c.closed) log(ns, `${name}: closed ${c.closed} square${c.closed > 1 ? 's' : ''}` + (c.out ? `, ${c.out} enemy soldier${c.out > 1 ? 's' : ''} out` : ''));
+    const c = reclose(ns, p);
+    for (const i of [p, 1 - p]) if (c.diff[i]) log(ns, `${i === 0 ? 'Green' : 'Blue'}: ${c.diff[i] > 0 ? 'closed' : 'opened'} ${Math.abs(c.diff[i])} square${Math.abs(c.diff[i]) > 1 ? 's' : ''}`);
+    if (c.out) log(ns, `${name}: ${c.out} enemy soldier${c.out > 1 ? 's' : ''} out`);
     endTurn(ns);
     return ns;
   }

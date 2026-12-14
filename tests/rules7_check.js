@@ -50,5 +50,19 @@ check('transport along the territory', R.apply(s, { type: 'transport', from: I(1
 check('no transport beyond it', throws(() => R.apply(s, { type: 'transport', from: I(1, 1), to: I(4, 1), count: 1 })));
 check('move to an adjacent square', R.apply(s, { type: 'move', from: I(1, 1), to: I(1, 2), count: 2 }).cells[I(1, 2)].n === 2);
 
+// closed is not permanent, and a base added to a closed territory counts
+const corner = () => R.apply(R.roll(put(put(g(), 0, 2, 1), 0, 2, 2), 1, 2), { type: 'land', to: I(1, 2), count: 1 });
+let k = corner(); put(k, 1, 6, 6, 1);
+k = R.apply(R.roll(k, 6, 6), { type: 'pass' });
+k = R.apply(R.roll(k, 3, 2), { type: 'land', to: I(3, 2), count: 1 });
+check('an added base counts (5)', R.territorySize(k, 0) === 5);
+k = corner(); put(k, 1, 3, 2, 3);
+k = R.apply(R.roll(k, 3, 2), { type: 'attack', from: I(3, 2), to: I(2, 2) });
+check('a broken wall opens the territory', k.cells[I(2, 2)].o === null && R.territorySize(k, 0) === 0);
+k = corner(); put(k, 1, 6, 6, 1);
+k = R.apply(R.roll(k, 6, 6), { type: 'pass' });
+k = R.apply(R.roll(k, 2, 6), { type: 'withdraw', from: I(2, 2), count: 1 });
+check('withdrawing from the wall opens it', R.territorySize(k, 0) === 0);
+
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);
