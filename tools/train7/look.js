@@ -9,7 +9,7 @@ const net = { w1: Float32Array.from(d.w1), b1: Float32Array.from(d.b1), w2: Floa
 const kinds = {}, landN = [];
 let s = R.newGame(), ply = 0;
 while (s.winner === null && ply < 120) {
-  s = R.roll(s, 1 + Math.floor(Math.random() * 8), 1 + Math.floor(Math.random() * 8));
+  s = R.roll(s, 1 + Math.floor(Math.random() * R.N), 1 + Math.floor(Math.random() * R.N));
   const c = AI.choose(s, net, s.turn === 0 ? 0 : 1, Math.random);
   if (s.turn === 0) { kinds[c.act.type] = (kinds[c.act.type] || 0) + 1; if (c.act.type === 'land') landN.push(c.act.count); }
   s = c.ns; ply++;

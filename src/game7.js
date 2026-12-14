@@ -4,7 +4,7 @@
   'use strict';
   const R = root.Rules7;
   const $ = (id) => document.getElementById(id);
-  const S = 45, W = R.N * S, CR = 17, DOT_R = 7, FS = 15;   // lattice step, board size, base radius, empty-square dot, count font
+  const S = 60, W = R.N * S, CR = 21, FS = 18;   // square size, board size, base radius, count font
   const COLORS = ['#34c98a', '#3a9cf5'], NAMES = ['Green', 'Blue'];
   let active = false, s = null, hist = [], ui = { R: null, src: null, sheet: null, rolled: false };
   let mode = 'two', paused = false, aiTimer = null;   // 'two' = two people on one device, 'ai' = you (Green) against the computer, 'watch' = computer against itself
@@ -33,39 +33,31 @@
   // ---------- board ----------
   const cx = (i) => (i % R.N) * S + S / 2, cy = (i) => (R.N - 1 - Math.floor(i / R.N)) * S + S / 2;   // row 1 is at the bottom, like the original game
   const targets = (from) => R.options(s, from);   // where the chosen base can go
-  function canPlay(i) { return R.canLand(s, i) || R.sources(s, i).length > 0; }
-  // the rolled point that lets you use base i (to withdraw from it, or to move from it), or undefined
-  const authRc = (i) => s.roll && s.roll.cells.find((c) => R.sources(s, c).includes(i));
+  const atk = () => (ui.src !== null ? R.attackPower(s, ui.src) : 0);
   function renderBoard() {
     const svg = $('board'), own = R.owners(s), p = s.turn, color = COLORS[p];
     svg.setAttribute('viewBox', `0 0 ${W} ${W}`);
-    const rolled = s.roll && s.winner === null ? s.roll.cells : [];   // the rolled points are always marked, even when nothing can be played there
-    const sh = ui.sheet, opts = ui.src !== null && !(sh && sh.kind === 'move') ? new Set([ui.src, ...targets(ui.src).map((t) => t.to)]) : null;
-    const involved = opts || (sh ? new Set([sh.from, sh.cell, sh.to].filter((v) => v !== undefined)) : null);
-    if (sh && sh.kind === 'adjust') involved.add(sh.cell);
-    // a rolled square in your territory: every base that may act from it is marked too
-    const playSrc = new Set();
-    if (!opts && !sh) for (const rc of rolled) for (const i of R.sources(s, rc)) playSrc.add(i);
+    const sh = ui.sheet, opts = ui.src !== null && !(sh && sh.kind === 'move') ? targets(ui.src) : [];
+    const rolled = s.roll && s.winner === null ? new Set(s.roll.cells) : new Set();
     let h = '';
-    for (let k = 0; k < R.N; k++) {   // the lines of the board, like Go
-      h += `<line class="g7-grid" x1="${cx(R.idx(k, 0))}" y1="${cy(R.idx(k, 0))}" x2="${cx(R.idx(k, R.N - 1))}" y2="${cy(R.idx(k, R.N - 1))}"/>`;
-      h += `<line class="g7-grid" x1="${cx(R.idx(0, k))}" y1="${cy(R.idx(0, k))}" x2="${cx(R.idx(R.N - 1, k))}" y2="${cy(R.idx(R.N - 1, k))}"/>`;
-    }
-    for (let i = 0; i < R.CELLS; i++) if (own[i] !== null) h += `<circle class="g7-terr" cx="${cx(i)}" cy="${cy(i)}" r="${CR + 5}" fill="${own[i] ? 'var(--p1-soft)' : 'var(--p0-soft)'}"/>`;
-    for (const i of rolled) {   // light fill under a rolled point where something can be played
-      if (canPlay(i) && (!involved || involved.has(i))) h += `<circle class="roll-fill" cx="${cx(i)}" cy="${cy(i)}" r="${CR + 4}" fill="${p ? 'rgba(58,156,245,.16)' : 'rgba(52,201,138,.2)'}"/>`;
+    for (let i = 0; i < R.CELLS; i++) {   // the squares: a closed territory has its owner's light colour, the lit ones are yellow (grey where you cannot enter)
+      const x = cx(i) - S / 2 + 2, y = cy(i) - S / 2 + 2, mine = own[i] !== null;
+      const cls = rolled.has(i) ? (R.blocked(s, i) ? ' off' : ' lit') : mine ? ' c' + own[i] : '';
+      h += `<rect class="sq7${cls}" x="${x}" y="${y}" width="${S - 4}" height="${S - 4}" rx="9"/>`;
+      if (mine) h += `<rect class="sq7-own" x="${x + 1.5}" y="${y + 1.5}" width="${S - 7}" height="${S - 7}" rx="8" stroke="${COLORS[own[i]]}"/>`;
     }
     if (sh && sh.to !== undefined) h += `<line class="drag-line" x1="${cx(sh.from)}" y1="${cy(sh.from)}" x2="${cx(sh.to)}" y2="${cy(sh.to)}" stroke="${color}"/>`;
+    const dests = sh && sh.to !== undefined ? [sh.to] : opts.map((o) => o.to);
     for (let i = 0; i < R.CELLS; i++) {
-      const c = s.cells[i], x = cx(i), y = cy(i), lit = opts ? opts.has(i) : sh ? involved.has(i) : false;
-      const isDest = (opts && i !== ui.src && opts.has(i)) || (sh && sh.to !== undefined && i === sh.to);
-      h += `<circle class="cell${own[i] !== null ? ' c' + own[i] : ''}${lit && (c.o === null || isDest || rolled.includes(i)) ? ' deep' : ''}" cx="${x}" cy="${y}" r="${DOT_R}"/>`;
-      if (isDest) h += `<circle class="ring-dest" cx="${x}" cy="${y}" r="${CR + 4}" stroke="${color}"/>`;
-      else if (rolled.includes(i) && (!involved || involved.has(i))) h += `<circle class="ring-roll" cx="${x}" cy="${y}" r="${CR + 4}" stroke="${color}"/>`;
-      if (sh && sh.kind === 'adjust' && sh.cell === i && !isDest) h += `<circle class="ring-dest" cx="${x}" cy="${y}" r="${CR + 4}" stroke="${color}"/>`;
-      if (playSrc.has(i) && !rolled.includes(i)) h += `<circle class="ring-float" cx="${x}" cy="${y}" r="${CR + 4}"/>`;
-      if (ui.src === i && c.o !== null) h += `<circle class="ring-float" cx="${x}" cy="${y}" r="${CR + 4}"/>`;
-      if (c.o !== null) h += `<circle data-i="${i}" class="base p${c.o}${isDest ? ' dest' : ''}" cx="${x}" cy="${y}" r="${CR}"/><text data-i="${i}" class="cnt" style="font-size:${FS}px" x="${x}" y="${y + 1}">${c.n}</text>`;
+      const c = s.cells[i], x = cx(i), y = cy(i), dest = dests.includes(i);
+      if (dest) h += `<circle class="ring-dest" cx="${x}" cy="${y}" r="${CR + 5}" stroke="${color}"/>`;
+      if (sh && sh.kind === 'adjust' && sh.cell === i) h += `<circle class="ring-dest" cx="${x}" cy="${y}" r="${CR + 5}" stroke="${color}"/>`;
+      else if (ui.src === i) h += `<circle class="ring-float" cx="${x}" cy="${y}" r="${CR + 5}"/>`;
+      if (c.o !== null) h += `<circle data-i="${i}" class="base p${c.o}${dest ? ' dest' : ''}" cx="${x}" cy="${y}" r="${CR}"/><text data-i="${i}" class="cnt" style="font-size:${FS}px" x="${x}" y="${y + 1}">${c.n}</text>`;
+    }
+    for (const o of opts) if (o.type === 'attack') {   // what the attack would kill
+      const x = cx(o.to) + CR - 2, y = cy(o.to) - CR + 4;
+      h += `<circle class="g7-hit" cx="${x}" cy="${y}" r="11"/><text class="cnt" style="font-size:11px" x="${x}" y="${y + 1}">−${Math.min(atk(), s.cells[o.to].n)}</text>`;
     }
     svg.innerHTML = h;
   }
@@ -130,7 +122,7 @@
       return;
     }
     const r = row();
-    if (ui.src !== null) { add(r, 'Cancel', 'soft sm', () => { ui.src = null; render(); }); return; }
+    if (ui.src !== null) { if (targets(ui.src).some((o) => o.type === 'attack')) msg.innerHTML = `Attack power ${atk()}`; add(r, 'Cancel', 'soft sm', () => { ui.src = null; render(); }); return; }
     add(r, 'Pass', 'soft', () => commit({ type: 'pass' }));   // one roll per turn
   }
 
@@ -167,26 +159,24 @@
   }
   function setMode(sh, m) {
     const p = s.turn; sh.mode = m;
-    if (m === 'add') { sh.min = 1; sh.max = R.camp(s, p); sh.count = Math.min(sh.max, 4); sh.build = (n) => ({ type: 'land', R: sh.cell, count: n }); }
-    else if (m === 'withdraw') { sh.min = 1; sh.max = s.cells[sh.cell].n; sh.count = sh.max; sh.build = (n) => ({ type: 'withdraw', R: authRc(sh.cell), from: sh.cell, count: n }); }
+    if (m === 'add') { sh.min = 1; sh.max = R.camp(s, p); sh.count = Math.min(sh.max, 4); sh.build = (n) => ({ type: 'land', to: sh.cell, count: n }); }
+    else if (m === 'withdraw') { sh.min = 1; sh.max = s.cells[sh.cell].n; sh.count = sh.max; sh.build = (n) => ({ type: 'withdraw', from: sh.cell, count: n }); }
   }
-  function openAdjust(i, src) {   // a tap on a rolled square or on a base you may use: the count slider opens at once (land / reinforce, withdraw)
+  function openAdjust(i) {   // a tap on a lit square: the count slider opens at once (land / reinforce, withdraw); a lit base also lights its targets
     const modes = [];
-    if (s.roll.cells.includes(i) && R.canLand(s, i)) modes.push('add');   // landing only on a rolled square
-    if (s.cells[i].o === s.turn && authRc(i) !== undefined) modes.push('withdraw');   // withdrawing from any base connected to a rolled square
-    ui = fresh(); ui.src = src === undefined ? null : src;
-    if (!modes.length) { render(); return; }
-    ui.sheet = { kind: 'adjust', cell: i, modes, cap: '' };
-    setMode(ui.sheet, modes[0]);
+    if (R.canLand(s, i)) modes.push('add');
+    if (R.isSource(s, i)) modes.push('withdraw');
+    ui = fresh(); ui.src = R.isSource(s, i) ? i : null;
+    if (modes.length) { ui.sheet = { kind: 'adjust', cell: i, modes, cap: '' }; setMode(ui.sheet, modes[0]); }
     render();
   }
+  // a chosen target: an attack happens at once (nothing to choose); a move or transport opens the count slider
   function openMove(from, t) {
+    if (t.type === 'attack') { commit({ type: 'attack', from, to: t.to }); return; }
     const n = s.cells[from].n;
-    ui = fresh(); ui.sheet = { kind: 'move', from, to: t.to, cell: t.to, mode: 'move', min: 1, max: n, count: n, cap: t.type === 'transport' ? 'Transport' : 'Move', build: (c) => ({ type: t.type, R: t.R, from, to: t.to, count: c }) };
+    ui = fresh(); ui.sheet = { kind: 'move', from, to: t.to, cell: t.to, mode: 'move', min: 1, max: n, count: n, cap: t.type === 'transport' ? 'Transport' : 'Move', build: (c) => ({ type: t.type, from, to: t.to, count: c }) };
     render();
   }
-  // a base that may move this turn: it belongs to the territory of one of the rolled squares; returns that square
-  function mandate(i) { return R.options(s, i).length || (s.cells[i].o === s.turn && authRc(i) !== undefined) ? i : null; }
   function cellAt(e) {
     const bb = $('board').getBoundingClientRect(), sc = W / bb.width;
     const x = Math.floor(((e.clientX - bb.left) * sc) / S), y = R.N - 1 - Math.floor(((e.clientY - bb.top) * sc) / S);
@@ -213,11 +203,8 @@
       const tg = targets(prev).find((q) => q.to === i);
       if (tg) { openMove(prev, tg); return; }
     }
-    // like the real game: a tap on a base picks it (its targets light up) and opens the count slider for the square at the same time
-    const mv = mandate(i) !== null;
-    if (s.roll.cells.includes(i)) { openAdjust(i, mv ? i : null); return; }
-    if (mv) { openAdjust(i, i); return; }   // a base you may use: its targets light up, and the slider offers withdraw
-    ui.src = null; render();
+    if (R.lit(s, i)) { openAdjust(i); return; }
+    ui = fresh(); render();
   }
 
   // ---------- hooking into the normal screen ----------

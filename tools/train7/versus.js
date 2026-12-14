@@ -12,7 +12,7 @@ let wins = 0, draws = 0, plies = 0;
 for (let g = 0; g < G; g++) {
   const seat = g % 2, nets = [blank, blank]; nets[seat] = trained;
   let s = R.newGame(), ply = 0;
-  while (s.winner === null && ply < 200) { s = R.roll(s, 1 + Math.floor(Math.random() * 8), 1 + Math.floor(Math.random() * 8)); s = AI.choose(s, nets[s.turn], 0, Math.random).ns; ply++; }
+  while (s.winner === null && ply < 200) { s = R.roll(s, 1 + Math.floor(Math.random() * R.N), 1 + Math.floor(Math.random() * R.N)); s = AI.choose(s, nets[s.turn], 0, Math.random).ns; ply++; }
   plies += ply;
   const w = s.winner !== null ? s.winner : (R.territorySize(s, 0) > R.territorySize(s, 1) ? 0 : R.territorySize(s, 0) < R.territorySize(s, 1) ? 1 : null);
   if (w === seat) wins++; else if (w === null) draws++;

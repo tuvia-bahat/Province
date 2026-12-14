@@ -8,7 +8,7 @@ let wins = 0, terr = [0, 0], passes = 0, moves = 0, games = 20;
 for (let g = 0; g < games; g++) {
   let s = R.newGame(), ply = 0;
   while (s.winner === null && ply < 300) {
-    s = R.roll(s, 1 + Math.floor(Math.random() * 8), 1 + Math.floor(Math.random() * 8));
+    s = R.roll(s, 1 + Math.floor(Math.random() * R.N), 1 + Math.floor(Math.random() * R.N));
     const c = AI.choose(s, net, 1, Math.random);
     if (c.act.type === 'pass') passes++; moves++;
     s = c.ns; ply++;

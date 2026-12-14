@@ -27,8 +27,10 @@
     x[4 * C + 4] = tm / R.WIN; x[4 * C + 5] = to / R.WIN;
     let bm = 0, bo = 0;
     for (let i = 0; i < C; i++) { if (s.cells[i].o === p) bm++; else if (s.cells[i].o === q) bo++; }
-    return (tm - to) / R.WIN + 0.012 * (bm - bo);   // the hand-made term: territory and spread of bases
+    // the hand-made term: closed territory, spread of bases, the biggest open territory, soldiers lost
+    return (tm - to) / R.WIN + 0.012 * (bm - bo) + 0.01 * (biggest(s, p) - biggest(s, q)) + 0.01 * (s.graveyard[q] - s.graveyard[p]);
   }
+  const biggest = (s, p) => s.cells.reduce((m, c, i) => (c.o === p ? Math.max(m, R.group(s, i).length) : m), 0);
   // value for p (0..1); h receives the hidden layer for training
   function forward(net, x, g, h) {
     let a = net.b2 + HA * g;
@@ -40,22 +42,23 @@
     }
     return 1 / (1 + Math.exp(-a));
   }
-  // soldiers only matter as base holders (no attacks): landing is 1-3 at a time, other actions move one, half or all
+  // a few typical amounts: landing 1, 2, 4 or 8; other actions move one, half or all
   const counts = (n, landing) => {
-    const set = landing ? new Set([1, 2, 3]) : new Set([1, n]);
+    const set = landing ? new Set([1, 2, 4, 8]) : new Set([1, n]);
     if (!landing && n > 4) set.add(Math.ceil(n / 2));
     return [...set].filter((c) => c >= 1 && c <= n);
   };
   // candidate actions for the player to move (s has the roll)
   function actions(s) {
-    const p = s.turn, out = [{ type: 'pass' }], seen = new Set(), camp = R.camp(s, p);
-    for (const rc of s.roll.cells) {
-      if (camp > 0 && R.canLand(s, rc)) for (const n of counts(camp, true)) out.push({ type: 'land', R: rc, count: n });
-      for (const i of R.sources(s, rc)) {
-        if (seen.has(i)) continue; seen.add(i);
-        const n = s.cells[i].n;
-        for (const c of counts(n)) out.push({ type: 'withdraw', R: rc, from: i, count: c });
-        for (const o of R.optionsRaw(s, i)) for (const c of counts(n)) out.push({ type: o.type, R: o.R, from: i, to: o.to, count: c });
+    const p = s.turn, out = [{ type: 'pass' }], camp = R.camp(s, p);
+    for (const i of s.roll.cells) {
+      if (camp > 0 && R.canLand(s, i)) for (const n of counts(camp, true)) out.push({ type: 'land', to: i, count: n });
+      if (!R.isSource(s, i)) continue;
+      const n = s.cells[i].n;
+      for (const c of counts(n)) out.push({ type: 'withdraw', from: i, count: c });
+      for (const o of R.options(s, i)) {
+        if (o.type === 'attack') out.push({ type: 'attack', from: i, to: o.to });
+        else for (const c of counts(n)) out.push({ type: o.type, from: i, to: o.to, count: c });
       }
     }
     return out;
